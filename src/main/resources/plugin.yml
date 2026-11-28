@@ -46,9 +46,6 @@ commands:
   kasaidlist:
     permission: loginx.admin
 
-  korumasurem: {}
-  evet: {}
-  korumakapat: {}
 
   1v1wand:
     permission: loginx.admin
@@ -209,3 +206,4 @@ commands:
     permission: loginx.admin
     description: Eşya düşme bölgesini siler
     usage: /esyadusmesil <id>
+    
