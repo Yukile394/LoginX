@@ -7066,7 +7066,7 @@ public class LoginX extends JavaPlugin implements Listener {
 
     /** Yolcu modu mu? (true: HUD oyuncuya binmiş, hareket ederken sıfır gecikme; false: bağımsız ve takip eden) */
     private boolean hudPassengerMode() {
-        return "yolcu".equalsIgnoreCase(getConfig().getString("hud.mod", "takip"));
+        return "yolcu-riskli".equalsIgnoreCase(getConfig().getString("hud.mod", "takip")); // eski config'teki "yolcu" değeri artık yolcu modunu AÇMAZ
     }
 
     /**
