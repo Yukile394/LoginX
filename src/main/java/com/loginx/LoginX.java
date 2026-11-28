@@ -78,10 +78,6 @@ public class LoginX extends JavaPlugin implements Listener {
     private int arenaCounter = 0;
 
     // ─── Koruma Sistemi ───
-    private final HashMap<UUID, Long>    protectedUntil = new HashMap<>();
-    private static final long PROTECTION_MS = 1_500_000L; // 25 dakika
-    private final HashMap<UUID, Integer> protectionTask = new HashMap<>();
-    private final HashMap<UUID, Boolean> pendingProtOff  = new HashMap<>();
 
     // ─── Stash Sistemi ───
     private final HashMap<UUID, ItemStack[]> playerStash = new HashMap<>();
@@ -403,7 +399,6 @@ public class LoginX extends JavaPlugin implements Listener {
                 updateAnimatedMenus();
                 tickAllSessions();
                 tickCrateHolograms();
-                tickProtectionCountdowns();
             }
         }.runTaskTimer(this, 0L, 3L);
 
@@ -447,50 +442,6 @@ public class LoginX extends JavaPlugin implements Listener {
     public boolean onCommand(CommandSender sender, Command cmd, String label, String[] args) {
         String cmdName = cmd.getName().toLowerCase();
         if (cmdName.startsWith("esyadusme")) return handleNoDropCommand(sender, cmdName, args);
-
-        // Koruma komutları — tüm oyuncular kullanabilir
-        if (cmdName.equals("korumasurem")) {
-            if (!(sender instanceof Player p)) return true;
-            long until = protectedUntil.getOrDefault(p.getUniqueId(), 0L);
-            if (until <= System.currentTimeMillis()) {
-                p.sendMessage(color("&#ff4444&lSilvera &8» &cAktif koruman bulunmuyor."));
-                return true;
-            }
-            long kalan = until - System.currentTimeMillis();
-            long saat  = kalan / 3_600_000L;
-            long dak   = (kalan % 3_600_000L) / 60_000L;
-            long sn    = (kalan % 60_000L) / 1_000L;
-            p.sendMessage(color("&#00ccff&lSilvera Koruma &8» &fKorumanın Bitmesine &b"
-                + saat + " saat " + dak + " dakika " + sn + " saniye &fkaldı"));
-            return true;
-        }
-
-        if (cmdName.equals("korumakapat")) {
-            if (!(sender instanceof Player p)) return true;
-            long until = protectedUntil.getOrDefault(p.getUniqueId(), 0L);
-            if (until <= System.currentTimeMillis()) {
-                p.sendMessage(color("&#ff4444&lSilvera &8» &cAktif koruman bulunmuyor."));
-                return true;
-            }
-            pendingProtOff.put(p.getUniqueId(), true);
-            p.sendMessage(color("&#ffcc00&lSilvera &8» &fKorumani Kapatmak İstiyormusun?"));
-            p.sendMessage(color("  &7Onaylamak için &e/evet &7yaz. &c(Bir daha giriş yapınca gelmez!)"));
-            return true;
-        }
-
-        if (cmdName.equals("evet")) {
-            if (!(sender instanceof Player p)) return true;
-            if (pendingProtOff.getOrDefault(p.getUniqueId(), false)) {
-                pendingProtOff.remove(p.getUniqueId());
-                protectedUntil.remove(p.getUniqueId());
-                // Kalıcı olarak iptal edildi işareti — artık login'de yeniden verilmez
-                getConfig().set("protection_disabled." + p.getUniqueId().toString(), true);
-                saveConfig();
-                p.sendTitle(color("&#ff4444&lKoruma Kapatıldı!"), color("&#aaaaaa&oArtık savunmasızsın"), 5, 50, 10);
-                p.sendMessage(color("&#ff4444&lSilvera &8» &cKoruman kalıcı olarak kapatıldı."));
-            }
-            return true;
-        }
 
         // ─── /ciftziplama — çift zıplama bölgesi (wand, olustur, saniye, sil) ───
         if (cmdName.equals("ciftziplama")) {
@@ -2485,234 +2436,6 @@ public class LoginX extends JavaPlugin implements Listener {
         }
     }
 
-    // ─────────────────────────────────────────────
-    //  KORUMA SİSTEMİ — HASAR
-    // ─────────────────────────────────────────────
-    @EventHandler
-    public void onDamage(EntityDamageByEntityEvent e) {
-        if (!(e.getEntity() instanceof Player victim)) return;
-        Player attacker = null;
-        if (e.getDamager() instanceof Player pa) attacker = pa;
-        else if (e.getDamager() instanceof Projectile proj && proj.getShooter() instanceof Player pa) attacker = pa;
-
-        long now = System.currentTimeMillis();
-        // Victim korumalı mı?
-        if (protectedUntil.getOrDefault(victim.getUniqueId(), 0L) > now) {
-            e.setCancelled(true);
-            if (attacker != null) {
-                attacker.sendMessage(color("&#ff4444&lSilvera &8» &cBu Oyuncu Koruma Altında, Ona vuramazsın!"));
-            }
-            return;
-        }
-        // Attacker korumalı mı?
-        if (attacker != null && protectedUntil.getOrDefault(attacker.getUniqueId(), 0L) > now) {
-            e.setCancelled(true);
-            attacker.sendMessage(color("&#ff4444&lSilvera &8» &cKoruma Altındayken Oyunculara Hasar Veremezsin!"));
-        }
-    }
-
-    // Koruma altındayken yerden eşya alma engeli
-    @EventHandler
-    public void onPickup(PlayerPickupItemEvent e) {
-        Player p = e.getPlayer();
-        long now = System.currentTimeMillis();
-        if (protectedUntil.getOrDefault(p.getUniqueId(), 0L) > now) {
-            e.setCancelled(true);
-            // Spam olmadan uyarı — 5 saniyede bir
-            long lastWarn = wrongKeyCooldown.getOrDefault(p.getUniqueId(), 0L);
-            if (lastWarn + 5000L < now) {
-                wrongKeyCooldown.put(p.getUniqueId(), now);
-                p.sendTitle(color("&#ff4444&lKoruma Aktif"), color("&#ffcc00Koruma altındayken eşya alamazsın!"), 5, 40, 10);
-            }
-        }
-    }
-
-    // ─── Koruma altındayken portallardan geçiş engeli (vanilla nether/end portalları) ───
-    @EventHandler(priority = EventPriority.HIGHEST, ignoreCancelled = true)
-    public void onProtectionPortal(PlayerPortalEvent ev) {
-        Player p = ev.getPlayer();
-        if (protectedUntil.getOrDefault(p.getUniqueId(), 0L) > System.currentTimeMillis()) {
-            ev.setCancelled(true);
-            long now = System.currentTimeMillis();
-            long lastWarn = wrongKeyCooldown.getOrDefault(p.getUniqueId(), 0L);
-            if (lastWarn + 5000L < now) {
-                wrongKeyCooldown.put(p.getUniqueId(), now);
-                p.sendTitle(color("&#ff4444&lKoruma Aktif"), color("&#ffcc00Koruma altındayken portallardan geçemezsin!"), 5, 40, 10);
-            }
-            p.sendActionBar(color("&#ff4444&fKoruma altındayken portallardan geçemezsin!"));
-        }
-    }
-
-    // ─── Koruma altındayken diğer plugin/portal kaynaklı teleportları da engelle (Multiverse-Portals,
-    // AdvancedPortals ve benzeri portal eklentileri dahil — bunlar genelde NETHER_PORTAL/END_PORTAL/
-    // END_GATEWAY sebebiyle veya kendi PLUGIN teleportuyla çalışır) ───
-    @EventHandler(priority = EventPriority.HIGHEST, ignoreCancelled = true)
-    public void onProtectionTeleport(PlayerTeleportEvent ev) {
-        Player p = ev.getPlayer();
-        if (protectedUntil.getOrDefault(p.getUniqueId(), 0L) <= System.currentTimeMillis()) return;
-        PlayerTeleportEvent.TeleportCause cause = ev.getCause();
-        if (cause == PlayerTeleportEvent.TeleportCause.NETHER_PORTAL
-                || cause == PlayerTeleportEvent.TeleportCause.END_PORTAL
-                || cause == PlayerTeleportEvent.TeleportCause.END_GATEWAY) {
-            ev.setCancelled(true);
-            p.sendActionBar(color("&#ff4444&fKoruma altındayken portallardan geçemezsin!"));
-            return;
-        }
-        // Eklenti kaynaklı ışınlanmalar (PLUGIN / COMMAND / UNKNOWN): engellenen warp'a gidiyorsa veya portal eklentisi tetiklediyse iptal
-        if (cause == PlayerTeleportEvent.TeleportCause.PLUGIN
-                || cause == PlayerTeleportEvent.TeleportCause.COMMAND
-                || cause == PlayerTeleportEvent.TeleportCause.UNKNOWN) {
-            protDebugLog(p, cause);
-            if (protTeleportsToBlockedWarp(ev.getTo())) {
-                ev.setCancelled(true);
-                protWarn(p, "Koruma altındayken bu warp'a gidemezsin!");
-            } else if (protCalledByPortalPlugin()) {
-                ev.setCancelled(true);
-                protWarn(p, "Koruma altındayken portallardan geçemezsin!");
-            }
-        }
-    }
-
-    // ─── Koruma: engellenen warp'lar ve portal eklentileri ───
-    //  config:  koruma.engellenen-warplar: [end]                       -> /warp end (ve oraya giden her ışınlanma)
-    //           koruma.warp-komutlari: [warp, ewarp]                   -> "warp" komutunun takma adları
-    //           koruma.portal-paketleri: [com.sekwah.advancedportals, com.onarandombox.multiverseportals]
-    //             (ışınlanmayı çağıran kodun yığınında bu paketlerden biri varsa portal sayılır — eklentinin kendi API'sine bağlı değildir)
-    private boolean protIsProtected(Player p) {
-        return protectedUntil.getOrDefault(p.getUniqueId(), 0L) > System.currentTimeMillis();
-    }
-    private List<String> protList(String path, String... def) {
-        List<String> l = getConfig().getStringList(path);
-        return l.isEmpty() ? Arrays.asList(def) : l;
-    }
-    private void protWarn(Player p, String msg) {
-        long now = System.currentTimeMillis();
-        long lastWarn = wrongKeyCooldown.getOrDefault(p.getUniqueId(), 0L);
-        if (lastWarn + 5000L < now) {
-            wrongKeyCooldown.put(p.getUniqueId(), now);
-            p.sendTitle(color("&#ff4444&lKoruma Aktif"), color("&#ffcc00" + msg), 5, 40, 10);
-        }
-        p.sendActionBar(color("&#ff4444&f" + msg));
-    }
-    /** koruma.debug: true iken, korumalı oyuncunun eklenti kaynaklı her ışınlanmasında çağıran eklenti paketlerini konsola yazar. */
-    private void protDebugLog(Player p, PlayerTeleportEvent.TeleportCause cause) {
-        if (!getConfig().getBoolean("koruma.debug", false)) return;
-        LinkedHashSet<String> pk = new LinkedHashSet<>();
-        for (StackTraceElement el : new Throwable().getStackTrace()) {
-            String cn = el.getClassName();
-            if (cn.startsWith("java.") || cn.startsWith("jdk.") || cn.startsWith("net.minecraft") || cn.startsWith("org.bukkit")
-                    || cn.startsWith("io.papermc") || cn.startsWith("org.spigotmc") || cn.startsWith("com.mojang")
-                    || cn.startsWith("com.loginx") || cn.startsWith("sun.") || cn.startsWith("org.craftbukkit")) continue;
-            String[] seg = cn.split("\\.");
-            pk.add(seg.length >= 3 ? seg[0] + "." + seg[1] + "." + seg[2] : cn);
-        }
-        getLogger().info("[koruma-debug] " + p.getName() + " ışınlanma sebebi=" + cause + " çağıran paketler=" + pk);
-    }
-
-    private boolean protCalledByPortalPlugin() {
-        List<String> pk = protList("koruma.portal-paketleri", "com.sekwah.advancedportals", "com.onarandombox.multiverseportals");
-        for (StackTraceElement el : new Throwable().getStackTrace()) {
-            String cn = el.getClassName();
-            for (String s : pk) if (!s.isEmpty() && cn.startsWith(s)) return true;
-        }
-        return false;
-    }
-    /** Essentials varsa engellenen warp'ların konumunu okur (yansıtma); hedef o konuma 3 blok yakınsa true. */
-    private boolean protTeleportsToBlockedWarp(Location to) {
-        if (to == null || to.getWorld() == null) return false;
-        try {
-            org.bukkit.plugin.Plugin ess = Bukkit.getPluginManager().getPlugin("Essentials");
-            if (ess == null || !ess.isEnabled()) return false;
-            Object warps = ess.getClass().getMethod("getWarps").invoke(ess);
-            java.lang.reflect.Method gw = warps.getClass().getMethod("getWarp", String.class);
-            for (String name : protList("koruma.engellenen-warplar", "end", "arena")) {
-                try {
-                    Object o = gw.invoke(warps, name);
-                    if (o instanceof Location wl && wl.getWorld() != null && wl.getWorld().equals(to.getWorld())
-                            && wl.distanceSquared(to) <= 9.0) return true;
-                } catch (Throwable ignored) { /* warp yok */ }
-            }
-        } catch (Throwable ignored) {}
-        return false;
-    }
-
-    // ─── Koruma altındayken /warp end (ve config'teki diğer engelli warp'lar) komutu ───
-    @EventHandler(priority = EventPriority.HIGHEST, ignoreCancelled = true)
-    public void onProtectionWarpCommand(PlayerCommandPreprocessEvent ev) {
-        Player p = ev.getPlayer();
-        if (!protIsProtected(p)) return;
-        String raw = ev.getMessage().trim();
-        if (raw.startsWith("/")) raw = raw.substring(1);
-        String[] parts = raw.split("\\s+");
-        if (parts.length < 2) return;
-        String label = parts[0].toLowerCase(Locale.ROOT);
-        int colon = label.indexOf(':');                 // essentials:warp biçimi
-        if (colon >= 0) label = label.substring(colon + 1);
-        boolean isWarp = false;
-        for (String w : protList("koruma.warp-komutlari", "warp", "ewarp")) if (w.equalsIgnoreCase(label)) { isWarp = true; break; }
-        if (!isWarp) return;
-        String target = parts[1].toLowerCase(Locale.ROOT);
-        for (String b : protList("koruma.engellenen-warplar", "end", "arena")) {
-            if (b.equalsIgnoreCase(target)) {
-                ev.setCancelled(true);
-                protWarn(p, "Koruma altındayken /warp " + b + " kullanamazsın!");
-                return;
-            }
-        }
-    }
-
-    // ─── Fiziksel portal bloğu üstünde durma engeli — kendi olay tetiklemeyen üçüncü parti
-    // portal eklentilerine karşı ek güvence (blok üstündeyken geriye it) ───
-    // NOT: Hızlı koşarken (sprint) oyuncu tek tikte birden fazla blok ilerleyebildiği için
-    // sadece "to" bloğuna bakmak yetersiz kalıyordu — araya giren portal bloğu atlanabiliyordu.
-    // Bunu önlemek için "to" konumunun çevresindeki (bounding box + baş/ayak seviyesi) bloklar da
-    // taranıyor ve tespit anında oyuncu anında "from" konumuna geri itiliyor (velocity sıfırlanarak).
-    @EventHandler(priority = EventPriority.HIGHEST, ignoreCancelled = true)
-    public void onProtectionPortalStand(PlayerMoveEvent ev) {
-        Player p = ev.getPlayer();
-        if (protectedUntil.getOrDefault(p.getUniqueId(), 0L) <= System.currentTimeMillis()) return;
-        Location to = ev.getTo();
-        Location from = ev.getFrom();
-        if (to == null) return;
-
-        if (isNearPortalBlock(to) || isNearPortalBlock(from)) {
-            ev.setCancelled(true);
-            ev.setTo(from);
-            // Bir sonraki tikte de aynı yerde kalsın diye anında konumu geri sabitle (sprint clip önleme)
-            Bukkit.getScheduler().runTask(this, () -> {
-                if (p.isOnline()) {
-                    hudTp(p, from);
-                    p.setVelocity(new Vector(0, 0, 0));
-                }
-            });
-            long now = System.currentTimeMillis();
-            long lastWarn = wrongKeyCooldown.getOrDefault(p.getUniqueId(), 0L);
-            if (lastWarn + 5000L < now) {
-                wrongKeyCooldown.put(p.getUniqueId(), now);
-                p.sendTitle(color("&#ff4444&lKoruma Aktif"), color("&#ffcc00Koruma altındayken portallardan geçemezsin!"), 5, 40, 10);
-            }
-            p.sendActionBar(color("&#ff4444&fKoruma altındayken portallardan geçemezsin!"));
-        }
-    }
-
-    /** Verilen konumun etrafında (ayak + baş seviyesi, 1 blok yarıçap) portal bloğu var mı kontrol eder.
-     *  Sprint sırasında tek tikte birden fazla blok atlanabildiği için sadece tam konum yeterli değil. */
-    private boolean isNearPortalBlock(Location loc) {
-        if (loc == null || loc.getWorld() == null) return false;
-        int bx = loc.getBlockX(), by = loc.getBlockY(), bz = loc.getBlockZ();
-        for (int dx = -1; dx <= 1; dx++) {
-            for (int dy = 0; dy <= 1; dy++) { // ayak + baş seviyesi
-                for (int dz = -1; dz <= 1; dz++) {
-                    Material mat = loc.getWorld().getBlockAt(bx + dx, by + dy, bz + dz).getType();
-                    if (mat == Material.NETHER_PORTAL || mat == Material.END_PORTAL || mat == Material.END_GATEWAY) {
-                        return true;
-                    }
-                }
-            }
-        }
-        return false;
-    }
-
     /** Bakım modunda atılan veya giriş yapamayan oyunculara gösterilen ekran. Satırlar istemcide ortalanır. */
     private String maintenanceKickMessage() {
         return color(
@@ -2752,50 +2475,6 @@ public class LoginX extends JavaPlugin implements Listener {
             }.runTaskLater(this, 20L);
         }
 
-        // Kalıcı olarak kapattıysa verme
-        boolean disabled = getConfig().getBoolean("protection_disabled." + p.getUniqueId().toString(), false);
-        if (disabled) return;
-        // Koruma daha önce (herhangi bir zamanda) hiç verildiyse — restart sonrası bile — bir daha verilmesin
-        boolean alreadyGranted = getConfig().getBoolean("protection_granted." + p.getUniqueId().toString(), false);
-        if (alreadyGranted) return;
-        // Henüz aktif koruması yoksa yeni koruma başlat (yalnızca ilk kez)
-        if (protectedUntil.getOrDefault(p.getUniqueId(), 0L) <= now) {
-            protectedUntil.put(p.getUniqueId(), now + PROTECTION_MS);
-            getConfig().set("protection_granted." + p.getUniqueId().toString(), true);
-            saveConfig();
-            new BukkitRunnable() {
-                @Override public void run() {
-                    if (!p.isOnline()) return;
-                    p.sendTitle(
-                        color("&#00ccff&lKORUMA AKTİF"),
-                        color("&#ffffff25 Dakika boyunca koruma altındasın"),
-                        5, 80, 20);
-                    p.playSound(p.getLocation(), Sound.BLOCK_NOTE_BLOCK_BELL, 1f, 1.5f);
-                }
-            }.runTaskLater(this, 20L);
-        }
-    }
-
-    // Koruma geri sayım tick
-    private void tickProtectionCountdowns() {
-        // Her 20 tick = 1 saniye yaklaşık (3*20 = 60 tick = 3 sn'de bir kontrol)
-        if (flopTick % 20 != 0) return;
-        long now = System.currentTimeMillis();
-        for (Player p : Bukkit.getOnlinePlayers()) {
-            long until = protectedUntil.getOrDefault(p.getUniqueId(), 0L);
-            if (until <= now) continue;
-            long kalan = until - now;
-            long saat = kalan / 3_600_000L;
-            long dak  = (kalan % 3_600_000L) / 60_000L;
-            long sn   = (kalan % 60_000L) / 1_000L;
-            String timeStr = (saat > 0 ? saat + "s " : "") + (dak > 0 ? dak + "d " : "") + sn + "sn";
-            p.sendActionBar(color("&#00ccffKoruma: &f" + timeStr + " &8| &7/korumakapat ile kapat"));
-            // Süre bittiyse bildir
-            if (kalan < 5000L && kalan > 0L) {
-                p.sendTitle(color("&#ff4444&lKoruma Bitiyor!"), color("&#ffcc00Artık savunmasız olacaksın"), 3, 30, 10);
-                p.playSound(p.getLocation(), Sound.BLOCK_NOTE_BLOCK_BASS, 1f, 0.7f);
-            }
-        }
     }
 
     // ─────────────────────────────────────────────
@@ -4488,7 +4167,7 @@ public class LoginX extends JavaPlugin implements Listener {
                 p.sendMessage(color("&#00ff88&l━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━"));
                 p.sendMessage(color("&#00ff88&l  Admin Komutları"));
                 p.sendMessage(color("&#00ff88&l━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━"));
-                for (String c : new String[]{"/kasaayarla <isim>","/kasasil <isim>","/kasaicsil <kasa> #<sira>","/icineitemkoy <kasa>","/kasaidlist <kasa>","/kasasansayarla <kasa> #<sira> <sans>","/kasakumarmenu ayarla","/kasakeyver <oyuncu|all> <kasa>","/kasafarkliefektler [kasa]","/kasabilgi","/1v1wand","/korumasurem","/korumakapat"})
+                for (String c : new String[]{"/kasaayarla <isim>","/kasasil <isim>","/kasaicsil <kasa> #<sira>","/icineitemkoy <kasa>","/kasaidlist <kasa>","/kasasansayarla <kasa> #<sira> <sans>","/kasakumarmenu ayarla","/kasakeyver <oyuncu|all> <kasa>","/kasafarkliefektler [kasa]","/kasabilgi","/1v1wand"})
                     p.sendMessage(color("  &#00ff88&7" + c));
                 p.sendMessage(color("&#00ff88&l━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━"));
             }
@@ -6983,6 +6662,7 @@ public class LoginX extends JavaPlugin implements Listener {
         String last = "";
         String clan = null, prefix = "";
         long cacheAt = 0, teamAt = 0, suppressUntil = 0;
+        Location lastPos = null;
     }
 
     private NamespacedKey hudTag;
@@ -7081,15 +6761,7 @@ public class LoginX extends JavaPlugin implements Listener {
         String top = (h.clan != null && !h.clan.isEmpty())
             ? hudGradient(h.clan) + SEC + "r  " + hpPart
             : hpPart;
-        String nick;
-        if (getConfig().getBoolean("hud.nick-goster", false)) {
-            String pre = getConfig().getBoolean("hud.prefix-goster", true) ? h.prefix : "";
-            int nameRgb = 0xffffff;
-            try { nameRgb = Integer.parseInt(getConfig().getString("hud.isim-rengi", "#ffffff").replace("#", "").trim(), 16) & 0xFFFFFF; } catch (Exception ignored) {}
-            nick = pre + SEC + "r" + hudHex(nameRgb) + p.getName();
-        } else {
-            nick = SEC + "r ";
-        }
+        String nick = SEC + "r ";   // oyunun kendi nick etiketi için boş satır; nick HUD tarafından ÇİZİLMEZ
         return top + "\n" + nick;
     }
 
@@ -7227,6 +6899,17 @@ public class LoginX extends JavaPlugin implements Listener {
             Player p = Bukkit.getPlayer(en.getKey());
             if (p == null || !p.isOnline() || !d.getWorld().equals(p.getWorld())) continue; // dünya değiştiyse hudTick yeniden kurar
             Location target = hudAnchor(p);
+            // Hareket tahmini: oyuncunun son tickteki yer değiştirmesini ileri taşı; yumuşatma gecikmesini kapatır
+            Hud hh = en.getValue();
+            Location cur = p.getLocation();
+            double lead = getConfig().getDouble("hud.konum.ileri-tahmin", 2.0);
+            if (lead > 0 && hh.lastPos != null && hh.lastPos.getWorld() == cur.getWorld()) {
+                double dx = cur.getX() - hh.lastPos.getX(), dy = cur.getY() - hh.lastPos.getY(), dz = cur.getZ() - hh.lastPos.getZ();
+                double len = Math.sqrt(dx * dx + dy * dy + dz * dz);
+                if (len > 1.0) { dx /= len; dy /= len; dz /= len; }      // ışınlanma/aşırı sıçramada tahmin yapma
+                if (len <= 1.0) target.add(dx * lead, dy * lead, dz * lead);
+            }
+            hh.lastPos = cur;
             if (d.getLocation().distanceSquared(target) < 1.0e-8) continue; // yalnızca gerçekten aynı konumdaysa atla
             d.teleport(target);
         }
@@ -7247,6 +6930,10 @@ public class LoginX extends JavaPlugin implements Listener {
     private boolean hudTp(Player p, Location l) {
         hudDropNow(p, 0);
         return p.teleport(l);
+    }
+    private List<String> protList(String path, String... def) {
+        List<String> l = getConfig().getStringList(path);
+        return l.isEmpty() ? Arrays.asList(def) : l;
     }
     private Set<Material> hudPortalMats() {
         Set<Material> s = EnumSet.noneOf(Material.class);
@@ -7391,10 +7078,8 @@ public class LoginX extends JavaPlugin implements Listener {
             if (!hudShouldShow(p)) { hudRemoveDisplay(h); continue; }
             if (nowMs - h.cacheAt > 1000L) {
                 h.clan = hudClanName(p);
-                h.prefix = hudPrefix(p);
                 h.cacheAt = nowMs;
             }
-            if (nowMs - h.teamAt > 2000L) { hudHideVanilla(p); h.teamAt = nowMs; }
             if (nowMs < h.suppressUntil || (hudPassengerMode() && hudNearPortal(p.getLocation()))) { hudRemoveDisplay(h); continue; }
             hudEnsureDisplay(p, h);
             if (h.display == null) continue;
