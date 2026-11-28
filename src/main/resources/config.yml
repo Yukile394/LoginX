@@ -56,7 +56,7 @@ koruma:
 # Düzen (2 satır, tek yazı):   [Klan]  Can 20     <- üst satır, klan ve can aynı satırda
 #                              Prefix Nick        <- alt satır (vanilla nick gizlenir, gri arka plan yok)
 # mod: "takip" (önerilen) = yazı bağımsızdır, oyuncuyu takip eder; hub/portal/warp ışınlamalarını hiç etkilemez.
-#      "yolcu" = yazı oyuncuya biner, gecikme olmaz AMA Paper, yolcusu olan oyuncunun ışınlanmasını reddeder (hub/portal bozulur).
+#      "yolcu-riskli" = yazı oyuncuya biner, gecikme olmaz AMA Paper, yolcusu olan oyuncunun ışınlanmasını reddeder (hub/portal bozulur).
 # yolcu.komutlar: bu komutlar yazılınca HUD kısa süre sökülür (yolcu varken ışınlanma reddedilir). Süre: yolcu.komut-sure (sn)
 # yolcu.portal-bloklari: bu blokların yanında HUD takılmaz (Advanced Portals'ın kullandığı blok türlerini ekle, örn. "WATER")
 # konum.taban-px: ince ayar (yazı nick'e göre yüksekse küçült, alçaksa büyült; 1 piksel = 0.025 blok)
