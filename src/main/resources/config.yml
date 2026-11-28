@@ -47,24 +47,26 @@ duel:
 # warp-komutlari: "warp" komutunun takma adları
 # portal-paketleri: ışınlanmayı bu paketlerden biri tetiklerse portal sayılır ve koruma altındakiler geçemez (tüm Advanced Portals portalları dahil)
 koruma:
-  engellenen-warplar: [end]
+  engellenen-warplar: [end, arena]
+  debug: false   # true: korumalı oyuncunun eklenti ışınlamalarında çağıran eklenti paketini konsola yazar
   warp-komutlari: [warp, ewarp]
   portal-paketleri: ["com.sekwah.advancedportals", "com.onarandombox.multiverseportals"]
 
 # --- OYUNCU İSİM HUD ---
 # Düzen (2 satır, tek yazı):   [Klan]  Can 20     <- üst satır, klan ve can aynı satırda
 #                              Prefix Nick        <- alt satır (vanilla nick gizlenir, gri arka plan yok)
-# mod: "yolcu" = yazı oyuncuya binmiştir, yürürken/koşarken SIFIR gecikme, her zaman sabit.
-#      "takip" = yazı bağımsızdır ve oyuncuyu ışınlayarak takip eder (hafif gecikme olur ama ışınlanmayı hiç etkilemez).
+# mod: "takip" (önerilen) = yazı bağımsızdır, oyuncuyu takip eder; hub/portal/warp ışınlamalarını hiç etkilemez.
+#      "yolcu" = yazı oyuncuya biner, gecikme olmaz AMA Paper, yolcusu olan oyuncunun ışınlanmasını reddeder (hub/portal bozulur).
 # yolcu.komutlar: bu komutlar yazılınca HUD kısa süre sökülür (yolcu varken ışınlanma reddedilir). Süre: yolcu.komut-sure (sn)
 # yolcu.portal-bloklari: bu blokların yanında HUD takılmaz (Advanced Portals'ın kullandığı blok türlerini ekle, örn. "WATER")
 # konum.taban-px: ince ayar (yazı nick'e göre yüksekse küçült, alçaksa büyült; 1 piksel = 0.025 blok)
-# vanilla-isim-gizle: true = oyunun kendi nick etiketi (gri arka planlı) gizlenir, nick HUD içinde çizilir
+# nick-goster: true = nick + LuckPerms prefix HUD içinde ayrıca çizilir. false (önerilen) = sadece oyunun kendi nick'i görünür
+# vanilla-isim-gizle: true = oyunun kendi nick etiketi gizlenir (yalnızca nick-goster: true ile birlikte kullan)
 # klan.renkler: yavaş geçiş yapan renkler (hex), klan.hiz: küçük = daha yavaş
 # klan.gosterim: isim | tag
 hud:
   aktif: true
-  mod: "yolcu"
+  mod: "takip"
   textshadow: true
   guncelleme-tick: 4
   konum:
@@ -77,10 +79,10 @@ hud:
     komutlar: [hub, lobby, spawn, warp, ewarp, home, ehome, tpa, tpaccept, tpyes, back, rtp, tp, tpo, tphere, kit, duel, 1v1, 1v1kabul, dueller]
     portal-bloklari: [NETHER_PORTAL, END_PORTAL, END_GATEWAY]
   duvar-arkasi: false
-  nick-goster: true
+  nick-goster: false
   prefix-goster: true
   isim-rengi: "#ffffff"
-  vanilla-isim-gizle: true
+  vanilla-isim-gizle: false
   klan:
     gosterim: "isim"
     kalin: false
