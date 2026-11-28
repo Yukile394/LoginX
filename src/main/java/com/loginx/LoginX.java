@@ -138,6 +138,7 @@ public class LoginX extends JavaPlugin implements Listener {
 
     // ─── Duel Sandığı (loot chest) — gerçek sandık değil, sağ tıkla açılan sahte GUI itemi ───
     private NamespacedKey lootChestTag;   // bu item bir duel sandığı mı (marker)
+    private NamespacedKey lootChestDataParts; // parçalı veri (NBT string sınırı 65535 bayt)
     private NamespacedKey lootChestData;  // içindeki eşyaların serileştirilmiş (Base64) hali
     private NamespacedKey lootChestOwner; // eşyaların sahibinin adı (lore/yeniden oluşturma için)
     private NamespacedKey lootChestId;    // sandığa özel benzersiz kimlik: kopyalar yığılmaz, her GUI oturumu tek bir sandığa bağlıdır
@@ -328,6 +329,7 @@ public class LoginX extends JavaPlugin implements Listener {
         kontTag = new NamespacedKey(this, "kont_item");
         lootChestTag = new NamespacedKey(this, "duel_sandigi");
         lootChestData = new NamespacedKey(this, "duel_sandigi_veri");
+        lootChestDataParts = new NamespacedKey(this, "duel_sandigi_veri_p");
         lootChestOwner = new NamespacedKey(this, "duel_sandigi_sahibi");
         lootChestId = new NamespacedKey(this, "duel_sandigi_id");
         lootChestVer = new NamespacedKey(this, "duel_sandigi_surum");
@@ -751,8 +753,13 @@ public class LoginX extends JavaPlugin implements Listener {
             wl.add(color("&#553300▬▬▬▬▬▬▬▬▬▬▬▬▬▬▬▬▬▬▬▬▬▬▬▬▬▬"));
             wm.setLore(wl);
             wand.setItemMeta(wm);
-            p.getInventory().addItem(wand);
-            p.sendMessage(color("&#ffaa00&l1v1 Ayarla &8» &fAyarla wand envanterine eklendi!"));
+            Map<Integer, ItemStack> wandLeft = p.getInventory().addItem(wand);
+            if (wandLeft.isEmpty()) {
+                p.sendMessage(color("&#ffaa00&l1v1 Ayarla &8» &fAyarla wand envanterine eklendi!"));
+            } else { // envanter doluysa wand sessizce kaybolmasın
+                for (ItemStack rem : wandLeft.values()) p.getWorld().dropItem(p.getLocation(), rem).setPickupDelay(0);
+                p.sendMessage(color("&#ffaa00&l1v1 Ayarla &8» &fEnvanter doluydu, wand ayaklarının dibine bırakıldı."));
+            }
             return true;
         }
 
@@ -1689,7 +1696,9 @@ public class LoginX extends JavaPlugin implements Listener {
         Room(String id, String world, int x1, int y1, int z1, int x2, int y2, int z2) {
             this.id = id; this.world = world;
             minX = Math.min(x1, x2); maxX = Math.max(x1, x2);
-            minY = Math.min(y1, y2); maxY = Math.max(y1, y2);
+            minY = Math.min(y1, y2);
+            // Çok basık seçilen odada oyuncu kutunun içine girmez (oda kurulur ama çalışmaz): en az 6 blok yükseklik
+            maxY = Math.max(Math.max(y1, y2), minY + 5);
             minZ = Math.min(z1, z2); maxZ = Math.max(z1, z2);
             box = new BoundingBox(minX, minY, minZ, maxX + 1, maxY + 1, maxZ + 1);
         }
@@ -1872,8 +1881,9 @@ public class LoginX extends JavaPlugin implements Listener {
         World w = Bukkit.getWorld(r.world);
         if (w == null) return;
         r.glass.clear();
+        final int yLo = Math.max(r.minY, w.getMinHeight()), yHi = Math.min(r.maxY, w.getMaxHeight() - 1);
         for (int x = r.minX; x <= r.maxX; x++)
-            for (int y = r.minY; y <= r.maxY; y++)
+            for (int y = yLo; y <= yHi; y++)
                 for (int z = r.minZ; z <= r.maxZ; z++) {
                     boolean yanKenar = (x == r.minX || x == r.maxX || z == r.minZ || z == r.maxZ) && y > r.minY;
                     boolean tavan = (y == r.maxY);
@@ -2018,6 +2028,34 @@ public class LoginX extends JavaPlugin implements Listener {
             p.sendMessage(roomMsg("Boyut: " + hl((r.maxX - r.minX + 1) + " x " + (r.maxY - r.minY + 1) + " x " + (r.maxZ - r.minZ + 1))
                 + ". İki oyuncu girince oda kapanır, düello bitince kendiliğinden açılır."));
             roomSound(p, Sound.BLOCK_NOTE_BLOCK_CHIME, 0.45f, 1.1f);
+            roomPreview(p, r);
+            try { tickRoom(r, System.currentTimeMillis()); } catch (Throwable ignored) {} // oda aynı saniyede devreye girsin
+        }
+    }
+
+    /** Kurulan odanın kenarlarını kurucuya parçacıkla gösterir (oda anında göz önünde belirir). */
+    private void roomPreview(Player p, Room r) {
+        if (p == null || Bukkit.getWorld(r.world) == null) return;
+        final double x1 = r.minX, y1 = r.minY, z1 = r.minZ, x2 = r.maxX + 1, y2 = r.maxY + 1, z2 = r.maxZ + 1;
+        final double longest = Math.max(x2 - x1, Math.max(y2 - y1, z2 - z1));
+        final double step = Math.max(1.0, Math.ceil(longest / 40.0));
+        new BukkitRunnable() {
+            int n = 0;
+            @Override public void run() {
+                if (!p.isOnline() || n++ >= 6) { cancel(); return; }
+                double[] xs = {x1, x2}, ys = {y1, y2}, zs = {z1, z2};
+                for (double y : ys) for (double z : zs) roomEdge(p, x1, y, z, x2, y, z, step);
+                for (double x : xs) for (double z : zs) roomEdge(p, x, y1, z, x, y2, z, step);
+                for (double x : xs) for (double y : ys) roomEdge(p, x, y, z1, x, y, z2, step);
+            }
+        }.runTaskTimer(this, 0L, 10L);
+    }
+    private void roomEdge(Player p, double ax, double ay, double az, double bx, double by, double bz, double step) {
+        double len = Math.sqrt((bx - ax) * (bx - ax) + (by - ay) * (by - ay) + (bz - az) * (bz - az));
+        int pts = Math.max(1, (int) Math.ceil(len / step));
+        for (int i = 0; i <= pts; i++) {
+            double f = (double) i / pts;
+            p.spawnParticle(Particle.END_ROD, ax + (bx - ax) * f, ay + (by - ay) * f, az + (bz - az) * f, 1, 0.0, 0.0, 0.0, 0.0);
         }
     }
 
@@ -2042,8 +2080,10 @@ public class LoginX extends JavaPlugin implements Listener {
         if (w == null) return;
 
         LinkedHashSet<UUID> now = new LinkedHashSet<>();
+        HashSet<UUID> physIn = new HashSet<>(); // oyun modu fark etmeksizin odanın içinde duranlar
         for (Player p : w.getPlayers()) {
             if (!p.isOnline() || p.isDead()) continue;
+            if (r.box.contains(p.getLocation().toVector())) physIn.add(p.getUniqueId());
             GameMode gm = p.getGameMode();
             if (gm == GameMode.SPECTATOR || gm == GameMode.CREATIVE) continue;
             Long ig = roomIgnoreUntil.get(p.getUniqueId());
@@ -2094,7 +2134,8 @@ public class LoginX extends JavaPlugin implements Listener {
                 Player dp = Bukkit.getPlayer(du);
                 if (dp == null || !dp.isOnline()) { roomForfeit(r, du); return; }
                 if (dp.isDead()) continue; // ölüm olayı bitişi kendisi yönetir
-                if (now.contains(du)) { r.outTicks.remove(du); continue; }
+                // Spectator/creative'e geçen düellocu hâlâ odadaysa dışarı çıkmış sayılmaz (yanlış "Yenilgi" engellenir)
+                if (now.contains(du) || physIn.contains(du)) { r.outTicks.remove(du); continue; }
                 int n = r.outTicks.merge(du, 1, Integer::sum);
                 if (n >= 8) { roomForfeit(r, du); return; } // odanın dışına çıkan düelloyu kaybeder
             }
@@ -4678,7 +4719,7 @@ public class LoginX extends JavaPlugin implements Listener {
         im.getPersistentDataContainer().set(lootChestOwner, PersistentDataType.STRING, ownerName);
         im.getPersistentDataContainer().set(lootChestId, PersistentDataType.STRING, id.toString());
         im.getPersistentDataContainer().set(lootChestVer, PersistentDataType.INTEGER, version);
-        im.getPersistentDataContainer().set(lootChestData, PersistentDataType.STRING, serialized);
+        putLootChestData(im, serialized);
         return true;
     }
 
@@ -4711,7 +4752,7 @@ public class LoginX extends JavaPlugin implements Listener {
         int amount = it.getAmount();
         if (id != null && amount == 1) return id;
 
-        String data = it.getItemMeta().getPersistentDataContainer().get(lootChestData, PersistentDataType.STRING);
+        String data = getLootChestData(it.getItemMeta());
         ItemStack[] contents = (data == null || data.isEmpty()) ? new ItemStack[41] : deserializeItems(data);
         if (contents == null) return null;
         String owner = lootChestOwnerOf(it);
@@ -4755,7 +4796,56 @@ public class LoginX extends JavaPlugin implements Listener {
         return 0;
     }
 
-    /** ItemStack[] -> Base64 (BukkitObjectOutputStream ile) */
+    /**
+     * Sandık verisi tek bir PDC string'ine sığmaz: NBT string sınırı 65535 bayttır. Aşılınca istemciye paket gönderilirken
+     * "encoded string too long" hatası oluşur ve oyuncu "Disconnected" ile sunucudan atılır. Bu yüzden veri parçalara bölünür.
+     */
+    private static final int LOOT_CHUNK = 20000;
+
+    private void putLootChestData(ItemMeta im, String serialized) {
+        org.bukkit.persistence.PersistentDataContainer pdc = im.getPersistentDataContainer();
+        pdc.remove(lootChestData); // eski tek parça biçimi kalmasın
+        List<String> parts = new ArrayList<>();
+        for (int i = 0; i < serialized.length(); i += LOOT_CHUNK)
+            parts.add(serialized.substring(i, Math.min(serialized.length(), i + LOOT_CHUNK)));
+        pdc.set(lootChestDataParts, PersistentDataType.LIST.strings(), parts);
+    }
+
+    /** Yeni parçalı biçimi, yoksa eski tek parça biçimi okur. */
+    private String getLootChestData(ItemMeta im) {
+        if (im == null) return null;
+        org.bukkit.persistence.PersistentDataContainer pdc = im.getPersistentDataContainer();
+        List<String> parts = pdc.get(lootChestDataParts, PersistentDataType.LIST.strings());
+        if (parts != null && !parts.isEmpty()) return String.join("", parts);
+        return pdc.get(lootChestData, PersistentDataType.STRING);
+    }
+
+    /** Eski (65535 baytı aşan) sandığı parçalı biçime çevirir. Değişiklik yaptıysa true. */
+    private boolean migrateLootChest(ItemStack it) {
+        if (!isLootChestItem(it)) return false;
+        ItemMeta im = it.getItemMeta();
+        String legacy = im.getPersistentDataContainer().get(lootChestData, PersistentDataType.STRING);
+        if (legacy == null || legacy.length() <= 30000) return false;
+        putLootChestData(im, legacy);
+        it.setItemMeta(im);
+        return true;
+    }
+
+    /** Giriş yapan oyuncunun envanterindeki/ender sandığındaki eski dev sandıklar onarılır; yoksa her girişte atılır. */
+    @EventHandler(priority = EventPriority.LOWEST)
+    public void onLootChestMigrateJoin(PlayerJoinEvent e) {
+        Player p = e.getPlayer();
+        try {
+            ItemStack[] inv = p.getInventory().getContents();
+            for (int i = 0; i < inv.length; i++) if (migrateLootChest(inv[i])) p.getInventory().setItem(i, inv[i]);
+            ItemStack[] ec = p.getEnderChest().getContents();
+            for (int i = 0; i < ec.length; i++) if (migrateLootChest(ec[i])) p.getEnderChest().setItem(i, ec[i]);
+        } catch (Throwable t) {
+            getLogger().warning("Duel sandığı onarımı başarısız (" + p.getName() + "): " + t);
+        }
+    }
+
+    /** ItemStack[] -> gzip + Base64 (BukkitObjectOutputStream ile) */
     private String serializeItems(ItemStack[] items) {
         try {
             java.io.ByteArrayOutputStream bos = new java.io.ByteArrayOutputStream();
@@ -4763,7 +4853,9 @@ public class LoginX extends JavaPlugin implements Listener {
             boos.writeInt(items.length);
             for (ItemStack it : items) boos.writeObject(it);
             boos.close();
-            return Base64.getEncoder().encodeToString(bos.toByteArray());
+            java.io.ByteArrayOutputStream zip = new java.io.ByteArrayOutputStream();
+            try (java.util.zip.GZIPOutputStream gz = new java.util.zip.GZIPOutputStream(zip)) { gz.write(bos.toByteArray()); }
+            return Base64.getEncoder().encodeToString(zip.toByteArray());
         } catch (Exception ex) {
             getLogger().warning("Duel sandığı serileştirme hatası: " + ex.getMessage());
             return null;
@@ -4774,6 +4866,9 @@ public class LoginX extends JavaPlugin implements Listener {
     private ItemStack[] deserializeItems(String data) {
         try {
             byte[] bytes = Base64.getDecoder().decode(data);
+            if (bytes.length > 2 && (bytes[0] & 0xFF) == 0x1f && (bytes[1] & 0xFF) == 0x8b) { // sıkıştırılmış yeni biçim (eskiler sıkıştırmasız, onlar aynen okunur)
+                try (java.util.zip.GZIPInputStream gz = new java.util.zip.GZIPInputStream(new java.io.ByteArrayInputStream(bytes))) { bytes = gz.readAllBytes(); }
+            }
             java.io.ByteArrayInputStream bis = new java.io.ByteArrayInputStream(bytes);
             org.bukkit.util.io.BukkitObjectInputStream bois = new org.bukkit.util.io.BukkitObjectInputStream(bis);
             int len = bois.readInt();
@@ -4852,7 +4947,7 @@ public class LoginX extends JavaPlugin implements Listener {
             p.sendActionBar(color(UI_BAD + "Bu sandık şu an başka biri tarafından açık."));
             return;
         }
-        String data = item.getItemMeta().getPersistentDataContainer().get(lootChestData, PersistentDataType.STRING);
+        String data = getLootChestData(item.getItemMeta());
         ItemStack[] contents = (data == null || data.isEmpty()) ? new ItemStack[41] : deserializeItems(data);
         if (contents == null) {
             p.sendActionBar(color(UI_BAD + "Bu sandık okunamadı. Bir yetkiliye haber ver."));
@@ -5302,7 +5397,15 @@ public class LoginX extends JavaPlugin implements Listener {
 
         boolean activeDuel = playerDuel.containsKey(uid) || playerAyarlaArena.containsKey(uid);
         Long dTime = duelDeathTime.get(uid);
-        if (!activeDuel && dTime == null) return; // ne dueldeyken ne yakın zamanda ölmüş — dokunma
+        if (!activeDuel && dTime == null) {
+            // 1v1 Room'un içindeyken (rakip beklerken dahil) komut yok; yalnızca çıkmak için lobi komutları serbest
+            Room here = roomAt(p.getLocation());
+            if (here != null && !isLobbyCommand(evCmd.getMessage())) {
+                evCmd.setCancelled(true);
+                p.sendMessage(roomErr("1v1 odasındayken komut kullanamazsın."));
+            }
+            return; // ne dueldeyken ne yakın zamanda ölmüş — başka kilit yok
+        }
 
         // Sonuç belli olduktan sonra (1v1 Room: bitiş geri sayımı / ölüm sonrası kilit) lobi komutları (/hub vb.) serbest.
         // Düello hâlâ sürerken (ACTIVE) kilit aynen devam eder — maçtan komutla kaçılamaz.
@@ -5316,6 +5419,12 @@ public class LoginX extends JavaPlugin implements Listener {
         if (duelOver && isLobbyCommand(evCmd.getMessage())) return;
 
         if (activeDuel) {
+            // 1v1 Room düellosu: hiçbir komut yok (berabere teklifi de bu odada yok)
+            if (roomIdOfPlayer != null && rooms.containsKey(roomIdOfPlayer)) {
+                evCmd.setCancelled(true);
+                p.sendMessage(roomErr("1v1 odasında komut kullanamazsın."));
+                return;
+            }
             // Düellodayken (henüz ölmedi): sadece berabere teklifi komutları kullanılabilir
             String fullCmdActive = evCmd.getMessage().toLowerCase().trim().substring(1);
             String[] partsActive = fullCmdActive.split(" ");
