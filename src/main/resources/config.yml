@@ -42,16 +42,6 @@ oda:
 duel:
   lobi-komutlari: [hub, lobby, spawn]
 
-# --- KORUMA: ENGELLER ---
-# engellenen-warplar: koruma altındayken /warp <isim> ile gidilemeyen warp'lar (Essentials varsa oraya giden her ışınlanma da iptal edilir)
-# warp-komutlari: "warp" komutunun takma adları
-# portal-paketleri: ışınlanmayı bu paketlerden biri tetiklerse portal sayılır ve koruma altındakiler geçemez (tüm Advanced Portals portalları dahil)
-koruma:
-  engellenen-warplar: [end, arena]
-  debug: false   # true: korumalı oyuncunun eklenti ışınlamalarında çağıran eklenti paketini konsola yazar
-  warp-komutlari: [warp, ewarp]
-  portal-paketleri: ["com.sekwah.advancedportals", "com.onarandombox.multiverseportals"]
-
 # --- OYUNCU İSİM HUD ---
 # Düzen (2 satır, tek yazı):   [Klan]  Can 20     <- üst satır, klan ve can aynı satırda
 #                              Prefix Nick        <- alt satır (vanilla nick gizlenir, gri arka plan yok)
@@ -74,6 +64,7 @@ hud:
     taban-px: 3.5
     takip-tick: 1
     yumusatma-tick: 2
+    ileri-tahmin: 2.0   # yürürken yazının gecikmesini kapatır (0 = kapalı). Durunca öne kayıyorsa küçült, geride kalıyorsa büyüt
   yolcu:
     komut-sure: 8
     komutlar: [hub, lobby, spawn, warp, ewarp, home, ehome, tpa, tpaccept, tpyes, back, rtp, tp, tpo, tphere, kit, duel, 1v1, 1v1kabul, dueller]
