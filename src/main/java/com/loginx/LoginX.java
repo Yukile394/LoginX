@@ -2562,6 +2562,7 @@ public class LoginX extends JavaPlugin implements Listener {
         if (cause == PlayerTeleportEvent.TeleportCause.PLUGIN
                 || cause == PlayerTeleportEvent.TeleportCause.COMMAND
                 || cause == PlayerTeleportEvent.TeleportCause.UNKNOWN) {
+            protDebugLog(p, cause);
             if (protTeleportsToBlockedWarp(ev.getTo())) {
                 ev.setCancelled(true);
                 protWarn(p, "Koruma altındayken bu warp'a gidemezsin!");
@@ -2593,6 +2594,21 @@ public class LoginX extends JavaPlugin implements Listener {
         }
         p.sendActionBar(color("&#ff4444&f" + msg));
     }
+    /** koruma.debug: true iken, korumalı oyuncunun eklenti kaynaklı her ışınlanmasında çağıran eklenti paketlerini konsola yazar. */
+    private void protDebugLog(Player p, PlayerTeleportEvent.TeleportCause cause) {
+        if (!getConfig().getBoolean("koruma.debug", false)) return;
+        LinkedHashSet<String> pk = new LinkedHashSet<>();
+        for (StackTraceElement el : new Throwable().getStackTrace()) {
+            String cn = el.getClassName();
+            if (cn.startsWith("java.") || cn.startsWith("jdk.") || cn.startsWith("net.minecraft") || cn.startsWith("org.bukkit")
+                    || cn.startsWith("io.papermc") || cn.startsWith("org.spigotmc") || cn.startsWith("com.mojang")
+                    || cn.startsWith("com.loginx") || cn.startsWith("sun.") || cn.startsWith("org.craftbukkit")) continue;
+            String[] seg = cn.split("\\.");
+            pk.add(seg.length >= 3 ? seg[0] + "." + seg[1] + "." + seg[2] : cn);
+        }
+        getLogger().info("[koruma-debug] " + p.getName() + " ışınlanma sebebi=" + cause + " çağıran paketler=" + pk);
+    }
+
     private boolean protCalledByPortalPlugin() {
         List<String> pk = protList("koruma.portal-paketleri", "com.sekwah.advancedportals", "com.onarandombox.multiverseportals");
         for (StackTraceElement el : new Throwable().getStackTrace()) {
@@ -2609,7 +2625,7 @@ public class LoginX extends JavaPlugin implements Listener {
             if (ess == null || !ess.isEnabled()) return false;
             Object warps = ess.getClass().getMethod("getWarps").invoke(ess);
             java.lang.reflect.Method gw = warps.getClass().getMethod("getWarp", String.class);
-            for (String name : protList("koruma.engellenen-warplar", "end")) {
+            for (String name : protList("koruma.engellenen-warplar", "end", "arena")) {
                 try {
                     Object o = gw.invoke(warps, name);
                     if (o instanceof Location wl && wl.getWorld() != null && wl.getWorld().equals(to.getWorld())
@@ -2636,7 +2652,7 @@ public class LoginX extends JavaPlugin implements Listener {
         for (String w : protList("koruma.warp-komutlari", "warp", "ewarp")) if (w.equalsIgnoreCase(label)) { isWarp = true; break; }
         if (!isWarp) return;
         String target = parts[1].toLowerCase(Locale.ROOT);
-        for (String b : protList("koruma.engellenen-warplar", "end")) {
+        for (String b : protList("koruma.engellenen-warplar", "end", "arena")) {
             if (b.equalsIgnoreCase(target)) {
                 ev.setCancelled(true);
                 protWarn(p, "Koruma altındayken /warp " + b + " kullanamazsın!");
@@ -7050,7 +7066,7 @@ public class LoginX extends JavaPlugin implements Listener {
 
     /** Yolcu modu mu? (true: HUD oyuncuya binmiş, hareket ederken sıfır gecikme; false: bağımsız ve takip eden) */
     private boolean hudPassengerMode() {
-        return !"takip".equalsIgnoreCase(getConfig().getString("hud.mod", "yolcu"));
+        return "yolcu".equalsIgnoreCase(getConfig().getString("hud.mod", "takip"));
     }
 
     /**
@@ -7066,7 +7082,7 @@ public class LoginX extends JavaPlugin implements Listener {
             ? hudGradient(h.clan) + SEC + "r  " + hpPart
             : hpPart;
         String nick;
-        if (getConfig().getBoolean("hud.nick-goster", true)) {
+        if (getConfig().getBoolean("hud.nick-goster", false)) {
             String pre = getConfig().getBoolean("hud.prefix-goster", true) ? h.prefix : "";
             int nameRgb = 0xffffff;
             try { nameRgb = Integer.parseInt(getConfig().getString("hud.isim-rengi", "#ffffff").replace("#", "").trim(), 16) & 0xFFFFFF; } catch (Exception ignored) {}
@@ -7285,7 +7301,7 @@ public class LoginX extends JavaPlugin implements Listener {
     private final IdentityHashMap<org.bukkit.scoreboard.Scoreboard, Map<String, org.bukkit.scoreboard.Team.OptionStatus>> hudForeignByBoard = new IdentityHashMap<>();
 
     private void hudHideVanilla(Player p) {
-        if (!getConfig().getBoolean("hud.vanilla-isim-gizle", true)) return;
+        if (!getConfig().getBoolean("hud.vanilla-isim-gizle", false)) return;
         for (org.bukkit.scoreboard.Scoreboard sb : hudBoards()) {
             try {
                 org.bukkit.scoreboard.Team t = sb.getEntryTeam(p.getName());
