@@ -5392,17 +5392,21 @@ public class LoginX extends JavaPlugin implements Listener {
     @EventHandler(priority = EventPriority.HIGHEST)
     public void onDuelCommand(PlayerCommandPreprocessEvent evCmd) {
         Player p = evCmd.getPlayer();
-        if (p.hasPermission("loginx.admin")) return;
         UUID uid = p.getUniqueId();
+        // 1v1 Room içindeki oyuncu (OP/admin dahil) komut kilidine tabidir; admin muafiyeti yalnızca oda dışında geçerli
+        boolean inRoomCtx = playerAyarlaArena.containsKey(uid) || roomAt(p.getLocation()) != null;
+        if (p.hasPermission("loginx.admin") && !inRoomCtx) return;
 
         boolean activeDuel = playerDuel.containsKey(uid) || playerAyarlaArena.containsKey(uid);
         Long dTime = duelDeathTime.get(uid);
         if (!activeDuel && dTime == null) {
             // 1v1 Room'un içindeyken (rakip beklerken dahil) komut yok; yalnızca çıkmak için lobi komutları serbest
             Room here = roomAt(p.getLocation());
-            if (here != null && !isLobbyCommand(evCmd.getMessage())) {
+            if (here != null) {
+                Long ig = roomIgnoreUntil.get(uid); // LoginX'in kendi lobiye yollaması (sendToHub) engellenmesin
+                if (ig != null && ig > System.currentTimeMillis()) return;
                 evCmd.setCancelled(true);
-                p.sendMessage(roomErr("1v1 odasındayken komut kullanamazsın."));
+                p.sendMessage(roomErr("1v1 odasındayken hiçbir komut kullanamazsın."));
             }
             return; // ne dueldeyken ne yakın zamanda ölmüş — başka kilit yok
         }
